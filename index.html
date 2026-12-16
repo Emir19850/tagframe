@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#16161a">
+<title>Фоторамка-ценник</title>
+<style>
+  :root { --bg:#16161a; --card:#222228; --fg:#f2f2f2; --mut:#9a9aa5; --acc:#e8b400; --red:#c8323a; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.4 -apple-system,system-ui,sans-serif;
+         padding:16px 16px calc(24px + env(safe-area-inset-bottom)); max-width:560px; margin-inline:auto; }
+  h1 { font-size:22px; margin:4px 0 14px; }
+  h1 span { color:var(--acc); }
+  .card { background:var(--card); border-radius:16px; padding:14px; margin-bottom:14px; }
+  .frame { background:#3a3a40; border-radius:12px; padding:10px; }
+  canvas#view { width:100%; aspect-ratio:296/152; display:block; image-rendering:pixelated;
+                background:#ebebe6; border-radius:4px; }
+  .empty { color:var(--mut); text-align:center; font-size:14px; margin-top:8px; }
+  button, label.btn { display:block; width:100%; border:0; border-radius:12px; padding:14px; font-size:17px;
+           font-weight:600; text-align:center; cursor:pointer; color:#111; background:var(--acc); }
+  button.sec { background:#33333b; color:var(--fg); font-weight:500; }
+  button:disabled { opacity:.45; }
+  .row { display:flex; gap:10px; } .row > * { flex:1; }
+  .sl { display:grid; grid-template-columns:118px 1fr 44px; align-items:center; gap:8px; margin:8px 0; font-size:15px; }
+  .sl output { text-align:right; color:var(--mut); font-variant-numeric:tabular-nums; }
+  input[type=range] { width:100%; accent-color:var(--acc); }
+  .chk { display:flex; gap:8px; align-items:center; margin-top:6px; font-size:15px; }
+  .prog { height:8px; background:#33333b; border-radius:4px; overflow:hidden; margin:12px 0 6px; }
+  .prog div { height:100%; width:0; background:var(--acc); transition:width .15s; }
+  #status { min-height:22px; font-size:15px; color:var(--mut); }
+  #status.err { color:#ff6b6b; } #status.ok { color:#7bd88f; }
+  .warn { background:#3b2a12; color:#ffd58a; border-radius:12px; padding:12px; font-size:15px; margin-bottom:14px; }
+  small { color:var(--mut); }
+</style>
+</head>
+<body>
+<h1>Фоторамка<span>·</span>ценник</h1>
+
+<div id="nobt" class="warn" hidden>
+  Этот браузер не умеет Bluetooth. На iPhone открой страницу в <b>Bluefy</b>, на Android — в <b>Chrome</b>.
+  Картинку подготовить можно и здесь.
+</div>
+
+<div class="card">
+  <div class="frame"><canvas id="view" width="296" height="152"></canvas></div>
+  <div id="empty" class="empty">Так картинка будет выглядеть на ценнике</div>
+  <div style="height:12px"></div>
+  <label class="btn sec" for="file">Выбрать фото</label>
+  <input id="file" type="file" accept="image/*" hidden>
+</div>
+
+<div class="card" id="tune">
+  <div class="sl"><span>Масштаб</span><input id="zoom" type="range" min="1" max="3" step="0.01" value="1"><output></output></div>
+  <div class="sl"><span>Сдвиг ↔</span><input id="px" type="range" min="0" max="1" step="0.01" value="0.5"><output></output></div>
+  <div class="sl"><span>Сдвиг ↕</span><input id="py" type="range" min="0" max="1" step="0.01" value="0.5"><output></output></div>
+  <div class="sl"><span>Яркость</span><input id="bright" type="range" min="0.5" max="2" step="0.01" value="1"><output></output></div>
+  <div class="sl"><span>Контраст</span><input id="contrast" type="range" min="0.5" max="2.5" step="0.01" value="1.15"><output></output></div>
+  <div class="sl"><span>Насыщенность</span><input id="sat" type="range" min="0" max="2.5" step="0.01" value="1.25"><output></output></div>
+  <label class="chk"><input id="dither" type="checkbox" checked> Смешивать точки (для фото)</label>
+  <div style="height:10px"></div>
+  <div class="row">
+    <button class="sec" data-preset="1,1.15,1.25">Ярко</button>
+    <button class="sec" data-preset="1.28,1.45,0.85">Портрет</button>
+  </div>
+</div>
+
+<div class="card">
+  <button id="send" disabled>Отправить на ценник</button>
+  <div class="prog"><div id="bar"></div></div>
+  <div id="status">Выбери фото</div>
+  <div style="height:10px"></div>
+  <button id="clear" class="sec">Очистить экран (белый)</button>
+</div>
+
+<small>Фото никуда не загружается: всё считается на телефоне и уходит прямо на ценник по Bluetooth.</small>
+
+<script>
+// CORE-BEGIN  (pure functions, also tested from Node)
+const VW = 296, VH = 152, MW = 152, MH = 296, FRAME = MW / 4 * MH;   // 11248
+const PAL = [[25,25,25],[235,235,230],[235,190,0],[160,30,35]];      // black, white, yellow, red
+
+const clamp8 = v => v < 0 ? 0 : v > 255 ? 255 : Math.round(v);
+
+// Same order as img2epd.py (Pillow ImageEnhance): brightness, contrast, colour.
+function enhance(px, bright, contrast, sat) {
+  const n = px.length / 3;
+  for (let i = 0; i < px.length; i++) px[i] = clamp8(px[i] * bright);
+  let sum = 0;
+  for (let i = 0; i < n; i++) sum += (px[3*i]*299 + px[3*i+1]*587 + px[3*i+2]*114) / 1000 | 0;
+  const mean = Math.floor(sum / n + 0.5);
+  for (let i = 0; i < px.length; i++) px[i] = clamp8(mean + (px[i] - mean) * contrast);
+  for (let i = 0; i < n; i++) {
+    const L = (px[3*i]*299 + px[3*i+1]*587 + px[3*i+2]*114) / 1000 | 0;
+    for (let k = 0; k < 3; k++) px[3*i+k] = clamp8(L + (px[3*i+k] - L) * sat);
+  }
+  return px;
+}
+
+// RGB (VW x VH) -> palette index per pixel, Floyd-Steinberg optional.
+function quantize(px, useDither) {
+  const w = VW, h = VH, buf = Float32Array.from(px), out = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x, r = buf[3*i], g = buf[3*i+1], b = buf[3*i+2];
+    let best = 0, bd = Infinity;
+    for (let c = 0; c < 4; c++) {
+      const dr = r - PAL[c][0], dg = g - PAL[c][1], db = b - PAL[c][2], d = dr*dr + dg*dg + db*db;
+      if (d < bd) { bd = d; best = c; }
+    }
+    out[i] = best;
+    if (!useDither) continue;
+    const er = r - PAL[best][0], eg = g - PAL[best][1], eb = b - PAL[best][2];
+    const add = (xx, yy, f) => {
+      if (xx < 0 || xx >= w || yy >= h) return;
+      const j = 3 * (yy * w + xx);
+      buf[j] += er * f; buf[j+1] += eg * f; buf[j+2] += eb * f;
+    };
+    add(x+1, y, 7/16); add(x-1, y+1, 3/16); add(x, y+1, 5/16); add(x+1, y+1, 1/16);
+  }
+  return out;
+}
+
+// View (landscape, LED on the left) -> panel memory, same mapping as img2epd.py.
+function pack(idx) {
+  const data = new Uint8Array(FRAME);
+  for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
+    const code = idx[(VH - 1 - x) * VW + (VW - 1 - y)];
+    data[y * (MW / 4) + (x >> 2)] |= code << (6 - 2 * (x & 3));
+  }
+  return data;
+}
+
+const CRC_T = (() => { const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; }
+  return t; })();
+function crc32(d) { let c = 0xFFFFFFFF; for (const b of d) c = CRC_T[(c ^ b) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+// CORE-END
+
+// ---------- picture ----------
+const $ = id => document.getElementById(id);
+const view = $('view'), vctx = view.getContext('2d');
+let srcImg = null, frame = null;
+const sliders = ['zoom','px','py','bright','contrast','sat'];
+
+function cropAndScale(img) {
+  const sw = img.width, sh = img.height, zoom = +$('zoom').value;
+  let cw = sw, ch = sw * VH / VW;
+  if (ch > sh) { ch = sh; cw = sh * VW / VH; }
+  cw /= zoom; ch /= zoom;
+  const x0 = (sw - cw) * +$('px').value, y0 = (sh - ch) * +$('py').value;
+  // downscale in halving steps for a smooth result from big phone photos
+  let c = document.createElement('canvas'), w = cw, h = ch;
+  c.width = Math.max(VW, Math.round(w)); c.height = Math.max(VH, Math.round(h));
+  let ctx = c.getContext('2d');
+  ctx.drawImage(img, x0, y0, cw, ch, 0, 0, c.width, c.height);
+  while (c.width / 2 >= VW) {
+    const n = document.createElement('canvas');
+    n.width = Math.round(c.width / 2); n.height = Math.round(c.height / 2);
+    const nc = n.getContext('2d'); nc.imageSmoothingQuality = 'high';
+    nc.drawImage(c, 0, 0, n.width, n.height); c = n;
+  }
+  const out = document.createElement('canvas'); out.width = VW; out.height = VH;
+  const oc = out.getContext('2d'); oc.imageSmoothingQuality = 'high';
+  oc.drawImage(c, 0, 0, VW, VH);
+  const d = oc.getImageData(0, 0, VW, VH).data, px = new Float32Array(VW * VH * 3);
+  for (let i = 0, j = 0; i < d.length; i += 4) { px[j++] = d[i]; px[j++] = d[i+1]; px[j++] = d[i+2]; }
+  return px;
+}
+
+function render() {
+  sliders.forEach(id => $(id).nextElementSibling.textContent = (+$(id).value).toFixed(2));
+  if (!srcImg) return;
+  const px = enhance(cropAndScale(srcImg), +$('bright').value, +$('contrast').value, +$('sat').value);
+  const idx = quantize(px, $('dither').checked);
+  const im = vctx.createImageData(VW, VH);
+  for (let i = 0; i < idx.length; i++) { const p = PAL[idx[i]]; im.data.set([p[0], p[1], p[2], 255], i * 4); }
+  vctx.putImageData(im, 0, 0);
+  frame = pack(idx);
+  $('send').disabled = false;
+}
+let pend = 0;
+function schedule() { cancelAnimationFrame(pend); pend = requestAnimationFrame(render); }
+sliders.forEach(id => $(id).addEventListener('input', schedule));
+$('dither').addEventListener('change', schedule);
+document.querySelectorAll('[data-preset]').forEach(b => b.addEventListener('click', () => {
+  const [br, co, sa] = b.dataset.preset.split(',');
+  $('bright').value = br; $('contrast').value = co; $('sat').value = sa; schedule();
+}));
+$('file').addEventListener('change', e => {
+  const f = e.target.files[0]; if (!f) return;
+  const img = new Image();
+  img.onload = () => { srcImg = img; $('empty').hidden = true; status('Готово к отправке'); render(); };
+  img.onerror = () => status('Не получилось открыть это фото', 'err');
+  img.src = URL.createObjectURL(f);
+});
+
+// ---------- Bluetooth (FreeInk protocol, format 3) ----------
+const SVC = '6e400001-b5a3-f393-e0a9-e50e24dcca9e',
+      CMD = '6e400002-b5a3-f393-e0a9-e50e24dcca9e',
+      DATA = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';
+const ERR = {1:'неверная команда', 2:'занят', 3:'ошибка проверки (CRC)', 4:'неверный размер', 5:'не та очерёдность'};
+let dev = null, cmdCh = null, dataCh = null, seq = 0, inbox = [], waiter = null, busy = false;
+
+function status(t, cls) { const s = $('status'); s.textContent = t; s.className = cls || ''; }
+function progress(p) { $('bar').style.width = (p * 100).toFixed(0) + '%'; }
+
+function onNotify(e) {
+  const v = e.target.value, d = new Uint8Array(v.buffer.slice(v.byteOffset, v.byteOffset + v.byteLength));
+  if (waiter) { const w = waiter; waiter = null; w(d); } else inbox.push(d);
+}
+function nextMsg(ms) {
+  if (inbox.length) return Promise.resolve(inbox.shift());
+  return new Promise((res, rej) => {
+    const t = setTimeout(() => { waiter = null; rej(new Error('ценник не ответил')); }, ms);
+    waiter = d => { clearTimeout(t); res(d); };
+  });
+}
+async function write(ch, bytes) {
+  if (ch.writeValueWithResponse) await ch.writeValueWithResponse(bytes); else await ch.writeValue(bytes);
+}
+async function cmd(op, payload = []) {
+  seq = (seq + 1) & 0xFF; inbox = [];
+  await write(cmdCh, new Uint8Array([op, seq, ...payload]));
+  const r = await nextMsg(10000);
+  if (r[0] !== (op | 0x80) || r[2] !== 0) throw new Error('ценник ответил: ' + (ERR[r[2]] || r[2]));
+  return r;
+}
+async function waitDone() {
+  for (;;) { const r = await nextMsg(90000); if (r[0] === 0xE2) return; }
+}
+async function connect() {
+  if (dev && dev.gatt.connected && cmdCh) return;
+  if (!dev) {
+    status('Выбери «ZKC26B» в списке…');
+    dev = await navigator.bluetooth.requestDevice({ filters: [{ namePrefix: 'ZKC' }], optionalServices: [SVC] });
+    dev.addEventListener('gattserverdisconnected', () => { cmdCh = null; });
+  }
+  status('Подключаюсь…');
+  const srv = await (await dev.gatt.connect()).getPrimaryService(SVC);
+  cmdCh = await srv.getCharacteristic(CMD);
+  dataCh = await srv.getCharacteristic(DATA);
+  await cmdCh.startNotifications();
+  cmdCh.addEventListener('characteristicvaluechanged', onNotify);
+}
+const le = (v, n) => Array.from({ length: n }, (_, i) => (v >>> (8 * i)) & 0xFF);
+
+async function run(job) {
+  if (busy) return;
+  if (!navigator.bluetooth) { status('Нужен Bluefy (iPhone) или Chrome (Android)', 'err'); return; }
+  busy = true; $('send').disabled = $('clear').disabled = true; progress(0);
+  try { await connect(); await job(); }
+  catch (e) { status('Ошибка: ' + (e.message || e), 'err'); }
+  finally { busy = false; $('send').disabled = !frame; $('clear').disabled = false; }
+}
+
+$('send').addEventListener('click', () => run(async () => {
+  const data = frame.slice(), crc = crc32(data);
+  await cmd(0x01);
+  const r = await cmd(0x02, [...le(MW, 2), ...le(MH, 2), 3, ...le(data.length, 4), ...le(crc, 4)]);
+  const chunk = r[3] | (r[4] << 8);
+  status('Передаю…');
+  for (let off = 0; off < data.length; off += chunk) {
+    const part = data.subarray(off, off + chunk), pkt = new Uint8Array(4 + part.length);
+    pkt.set(le(off, 4)); pkt.set(part, 4);
+    await write(dataCh, pkt);
+    progress((off + part.length) / data.length);
+  }
+  status('Ценник рисует (15–30 с)…');
+  await cmd(0x03, le(crc, 4));
+  await waitDone();
+  status('Готово! Картинка на ценнике', 'ok');
+}));
+$('clear').addEventListener('click', () => run(async () => {
+  await cmd(0x05); status('Очищаю (15–30 с)…'); await waitDone(); progress(1); status('Экран белый', 'ok');
+}));
+
+if (!navigator.bluetooth) $('nobt').hidden = false;
+render();
+</script>
+</body>
+</html>
