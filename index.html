@@ -33,6 +33,7 @@
   #status.err { color:#ff6b6b; } #status.ok { color:#7bd88f; }
   .warn { background:#3b2a12; color:#ffd58a; border-radius:12px; padding:12px; font-size:15px; margin-bottom:14px; }
   small { color:var(--mut); }
+  .info { margin-top:8px; font-size:15px; }
 </style>
 </head>
 <body>
@@ -70,6 +71,7 @@
   <button id="send" disabled>Отправить на ценник</button>
   <div class="prog"><div id="bar"></div></div>
   <div id="status">Выбери фото</div>
+  <div id="info" class="info" hidden></div>
   <div style="height:10px"></div>
   <button id="clear" class="sec">Очистить экран (белый)</button>
 </div>
@@ -242,6 +244,15 @@ async function connect() {
   dataCh = await srv.getCharacteristic(DATA);
   await cmdCh.startNotifications();
   cmdCh.addEventListener('characteristicvaluechanged', onNotify);
+  showInfo(await cmd(0x01));
+}
+// Battery: 2 x lithium coin cells, ~3.0 V full, ~2.5 V empty (rough).
+function showInfo(r) {
+  if (r.length < 15) return;
+  const mv = r[11] | (r[12] << 8);   // r[13..14] = temperature, not calibrated -> not shown
+  const pct = Math.max(0, Math.min(100, Math.round((mv - 2500) / 5)));
+  const el = $('info'); el.hidden = false;
+  el.textContent = '🔋 Батарейки: ' + (mv / 1000).toFixed(2) + ' В (≈' + pct + '%)';
 }
 const le = (v, n) => Array.from({ length: n }, (_, i) => (v >>> (8 * i)) & 0xFF);
 
