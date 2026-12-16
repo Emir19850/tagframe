@@ -14,18 +14,25 @@
   h1 { font-size:22px; margin:4px 0 14px; }
   h1 span { color:var(--acc); }
   .card { background:var(--card); border-radius:16px; padding:14px; margin-bottom:14px; }
-  .frame { background:#3a3a40; border-radius:12px; padding:10px; }
+  .frame { background:#3a3a40; border-radius:12px; padding:10px; position:sticky; top:0; z-index:5; }
   canvas#view { width:100%; aspect-ratio:296/152; display:block; image-rendering:pixelated;
                 background:#ebebe6; border-radius:4px; }
+  canvas#view.paint { touch-action:none; cursor:crosshair; }
   .empty { color:var(--mut); text-align:center; font-size:14px; margin-top:8px; }
   button, label.btn { display:block; width:100%; border:0; border-radius:12px; padding:14px; font-size:17px;
            font-weight:600; text-align:center; cursor:pointer; color:#111; background:var(--acc); }
-  button.sec { background:#33333b; color:var(--fg); font-weight:500; }
+  button.sec, label.btn.sec { background:#33333b; color:var(--fg); font-weight:500; }
+  button.sm { padding:10px; font-size:15px; }
   button:disabled { opacity:.45; }
   .row { display:flex; gap:10px; } .row > * { flex:1; }
   .sl { display:grid; grid-template-columns:118px 1fr 44px; align-items:center; gap:8px; margin:8px 0; font-size:15px; }
   .sl output { text-align:right; color:var(--mut); font-variant-numeric:tabular-nums; }
   input[type=range] { width:100%; accent-color:var(--acc); }
+  input[type=text], input[type=date], input[type=url], textarea {
+    width:100%; background:#16161a; color:var(--fg); border:1px solid #3a3a44; border-radius:10px;
+    padding:10px 12px; font:inherit; font-size:17px; }
+  textarea { resize:vertical; min-height:84px; }
+  .lbl { font-size:14px; color:var(--mut); margin:10px 0 6px; }
   .chk { display:flex; gap:8px; align-items:center; margin-top:6px; font-size:15px; }
   .prog { height:8px; background:#33333b; border-radius:4px; overflow:hidden; margin:12px 0 6px; }
   .prog div { height:100%; width:0; background:var(--acc); transition:width .15s; }
@@ -34,6 +41,26 @@
   .warn { background:#3b2a12; color:#ffd58a; border-radius:12px; padding:12px; font-size:15px; margin-bottom:14px; }
   small { color:var(--mut); }
   .info { margin-top:8px; font-size:15px; }
+  .tabs { display:flex; gap:8px; overflow-x:auto; margin:0 -16px 14px; padding:0 16px 4px; scrollbar-width:none; }
+  .tabs::-webkit-scrollbar { display:none; }
+  .tabs button { flex:0 0 auto; width:auto; padding:9px 14px; font-size:15px; font-weight:500; border-radius:999px;
+                 background:#2a2a31; color:var(--fg); }
+  .tabs button.on { background:var(--acc); color:#111; font-weight:700; }
+  .seg { display:flex; gap:6px; flex-wrap:wrap; }
+  .seg button { flex:1 1 auto; width:auto; padding:9px 10px; font-size:15px; font-weight:500; background:#33333b;
+                color:var(--fg); border-radius:10px; }
+  .seg button.on { background:var(--acc); color:#111; font-weight:700; }
+  .sw { display:flex; gap:10px; flex-wrap:wrap; }
+  .sw button { width:42px; height:42px; padding:0; border-radius:50%; border:3px solid #3a3a44; flex:0 0 auto;
+               font-size:18px; color:#111; }
+  .sw button.on { border-color:var(--acc); box-shadow:0 0 0 2px var(--acc); }
+  .sw button.wide { width:auto; border-radius:21px; padding:0 14px; font-size:15px; background:#33333b; color:var(--fg); }
+  .hist { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .hist canvas { width:100%; aspect-ratio:296/152; image-rendering:pixelated; border-radius:6px; border:3px solid transparent;
+                 background:#ebebe6; display:block; }
+  .hist canvas.on { border-color:var(--acc); }
+  .hist div { font-size:12px; color:var(--mut); text-align:center; margin-top:2px; }
+  [hidden] { display:none !important; }
 </style>
 </head>
 <body>
@@ -44,15 +71,100 @@
   Картинку подготовить можно и здесь.
 </div>
 
-<div class="card">
-  <div class="frame"><canvas id="view" width="296" height="152"></canvas></div>
-  <div id="empty" class="empty">Так картинка будет выглядеть на ценнике</div>
-  <div style="height:12px"></div>
-  <label class="btn sec" for="file">Выбрать фото</label>
-  <input id="file" type="file" accept="image/*" hidden>
+<div class="frame"><canvas id="view" width="296" height="152"></canvas></div>
+<div id="empty" class="empty">Так картинка будет выглядеть на ценнике</div>
+<div style="height:12px"></div>
+
+<div class="tabs" id="tabs">
+  <button data-mode="photo">🖼 Фото</button>
+  <button data-mode="text">✍️ Текст</button>
+  <button data-mode="paint">🎨 Рисунок</button>
+  <button data-mode="cal">📅 Календарь</button>
+  <button data-mode="count">⏳ Счётчик</button>
+  <button data-mode="qr">🔳 QR</button>
+  <button data-mode="hist">🕘 История</button>
 </div>
 
+<!-- ===== Text ===== -->
+<div class="card pane" data-pane="text">
+  <textarea id="txt" placeholder="Напиши текст. Он сам подстроится под экран.">Привет!</textarea>
+  <div class="lbl">Шрифт</div>
+  <div class="seg" id="tfont">
+    <button data-v="sans">Обычный</button><button data-v="serif">С засечками</button>
+    <button data-v="hand">Рукописный</button><button data-v="mono">Печатный</button>
+  </div>
+  <div class="lbl">Цвет текста</div>
+  <div class="sw" id="tcolor"></div>
+  <div class="lbl">Обводка (чтобы читалось на фото)</div>
+  <div class="seg" id="toutline"><button data-v="-1">Нет</button><button data-v="1">Белая</button><button data-v="0">Чёрная</button></div>
+  <div class="lbl">Где текст</div>
+  <div class="seg" id="tpos"><button data-v="top">Вверху</button><button data-v="mid">По центру</button><button data-v="bot">Внизу</button></div>
+  <label class="chk"><input id="tbold" type="checkbox" checked> Жирный</label>
+</div>
+
+<!-- ===== Paint ===== -->
+<div class="card pane" data-pane="paint">
+  <div class="lbl" style="margin-top:0">Рисуй пальцем прямо на картинке сверху</div>
+  <div class="sw" id="pcolor"></div>
+  <div class="lbl">Толщина</div>
+  <div class="seg" id="psize"><button data-v="2">Тонко</button><button data-v="5">Средне</button><button data-v="10">Толсто</button><button data-v="20">Маркер</button></div>
+  <div style="height:12px"></div>
+  <div class="row"><button class="sec sm" id="pundo">↩︎ Отменить</button><button class="sec sm" id="pclear">Стереть всё</button></div>
+</div>
+
+<!-- ===== Calendar ===== -->
+<div class="card pane" data-pane="cal">
+  <div class="row">
+    <button class="sec sm" id="cprev">‹ Месяц назад</button>
+    <button class="sec sm" id="cnow">Сегодня</button>
+    <button class="sec sm" id="cnext">Месяц вперёд ›</button>
+  </div>
+  <div class="lbl">Цвет акцента</div>
+  <div class="sw" id="ccolor"></div>
+  <small>Сегодняшний день выделен. Ценник сам дату не меняет — переотправь календарь, когда захочешь обновить.</small>
+</div>
+
+<!-- ===== Counter ===== -->
+<div class="card pane" data-pane="count">
+  <div class="lbl" style="margin-top:0">Подпись</div>
+  <input id="ctitle" type="text" value="До Нового года">
+  <div class="lbl">Дата события</div>
+  <input id="cdate" type="date">
+  <div class="lbl">Цвет числа</div>
+  <div class="sw" id="kcolor"></div>
+  <small>Дата в будущем — «осталось», в прошлом — «прошло» (например «Вместе уже»).</small>
+</div>
+
+<!-- ===== QR ===== -->
+<div class="card pane" data-pane="qr">
+  <div class="lbl" style="margin-top:0">Ссылка или текст</div>
+  <input id="qtext" type="url" placeholder="https://…">
+  <div style="height:10px"></div>
+  <label class="btn sec" for="qscan">📷 Отсканировать чужой QR</label>
+  <input id="qscan" type="file" accept="image/*" capture="environment" hidden>
+  <div class="lbl">Подпись рядом с кодом (можно пусто)</div>
+  <input id="qcap" type="text" placeholder="например: Мой сайт">
+</div>
+
+<!-- ===== History ===== -->
+<div class="card pane" data-pane="hist">
+  <div class="lbl" style="margin-top:0">Последние отправленные картинки (нажми, чтобы выбрать)</div>
+  <div class="hist" id="hlist"></div>
+  <div id="hempty" class="empty">Пока пусто — история появится после первой отправки</div>
+  <div style="height:12px"></div>
+  <button class="sec sm" id="hclear">Очистить историю</button>
+</div>
+
+<!-- ===== Background (text / paint / counter) ===== -->
+<div class="card" id="bgcard">
+  <div class="lbl" style="margin-top:0">Фон</div>
+  <div class="sw" id="bgsw"></div>
+</div>
+
+<!-- ===== Photo + tuning ===== -->
 <div class="card" id="tune">
+  <label class="btn sec" for="file">Выбрать фото</label>
+  <input id="file" type="file" accept="image/*" hidden>
   <div class="sl"><span>Масштаб</span><input id="zoom" type="range" min="1" max="3" step="0.01" value="1"><output></output></div>
   <div class="sl"><span>Сдвиг ↔</span><input id="px" type="range" min="0" max="1" step="0.01" value="0.5"><output></output></div>
   <div class="sl"><span>Сдвиг ↕</span><input id="py" type="range" min="0" max="1" step="0.01" value="0.5"><output></output></div>
@@ -70,7 +182,7 @@
 <div class="card">
   <button id="send" disabled>Отправить на ценник</button>
   <div class="prog"><div id="bar"></div></div>
-  <div id="status">Выбери фото</div>
+  <div id="status">Выбери, что показать</div>
   <div id="info" class="info" hidden></div>
   <div style="height:10px"></div>
   <button id="clear" class="sec">Очистить экран (белый)</button>
@@ -141,19 +253,51 @@ const CRC_T = (() => { const t = new Uint32Array(256);
 function crc32(d) { let c = 0xFFFFFFFF; for (const b of d) c = CRC_T[(c ^ b) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
 // CORE-END
 
-// ---------- picture ----------
+// ---------- helpers ----------
 const $ = id => document.getElementById(id);
 const view = $('view'), vctx = view.getContext('2d');
-let srcImg = null, frame = null;
+const CSS = PAL.map(p => `rgb(${p[0]},${p[1]},${p[2]})`);       // 0 black, 1 white, 2 yellow, 3 red
+const K = 0, W = 1, Y = 2, R = 3;
+const onText = c => (c === Y || c === W) ? K : W;                // readable text colour on a fill
 const sliders = ['zoom','px','py','bright','contrast','sat'];
+let srcImg = null, imgId = 0, frame = null;
 
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('tf_' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem('tf_' + k, JSON.stringify(v)); } catch (e) {} },
+};
+const st = Object.assign({
+  mode: 'photo', bg: 'white', tfont: 'sans', tcolor: K, toutline: -1, tpos: 'mid', tbold: true,
+  pcolor: K, psize: 5, ccolor: R, kcolor: R,
+  txt: 'Привет!', ctitle: 'До Нового года', cdate: '', qtext: '', qcap: '',
+}, store.get('ui', {}));
+const save = () => { const s = Object.assign({}, st); store.set('ui', s); };
+
+function segment(id, key, conv = v => v) {
+  const el = $(id);
+  const mark = () => el.querySelectorAll('button').forEach(b => b.classList.toggle('on', conv(b.dataset.v) === st[key]));
+  el.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return;
+    st[key] = conv(b.dataset.v); mark(); save(); schedule(); });
+  mark();
+}
+function swatches(id, key, list) {   // list: [value, cssColor, label?]
+  const el = $(id);
+  el.innerHTML = list.map(([v, c, l]) =>
+    `<button data-v="${v}" class="${l ? 'wide' : ''}" style="${c ? 'background:' + c : ''}">${l || ''}</button>`).join('');
+  const mark = () => el.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v == String(st[key])));
+  el.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return;
+    st[key] = isNaN(+b.dataset.v) ? b.dataset.v : +b.dataset.v; mark(); save(); schedule(); });
+  mark();
+}
+const COLORS4 = [[K, CSS[K]], [W, CSS[W]], [Y, CSS[Y]], [R, CSS[R]]];
+
+// ---------- photo ----------
 function cropAndScale(img) {
   const sw = img.width, sh = img.height, zoom = +$('zoom').value;
   let cw = sw, ch = sw * VH / VW;
   if (ch > sh) { ch = sh; cw = sh * VW / VH; }
   cw /= zoom; ch /= zoom;
   const x0 = (sw - cw) * +$('px').value, y0 = (sh - ch) * +$('py').value;
-  // downscale in halving steps for a smooth result from big phone photos
   let c = document.createElement('canvas'), w = cw, h = ch;
   c.width = Math.max(VW, Math.round(w)); c.height = Math.max(VH, Math.round(h));
   let ctx = c.getContext('2d');
@@ -172,19 +316,306 @@ function cropAndScale(img) {
   return px;
 }
 
+// Background layer as palette indices (cached: photo dithering is the slow part).
+let bgCache = { key: '', idx: null };
+function bgMode() {
+  if (st.mode === 'photo') return 'photo';
+  if (st.mode === 'cal' || st.mode === 'qr') return 'white';
+  return st.bg;
+}
+function bgIndices() {
+  let bg = bgMode();
+  if ((bg === 'photo' || bg === 'fade') && !srcImg) bg = 'white';
+  const photo = bg === 'photo' || bg === 'fade';
+  const key = bg + (photo ? '|' + imgId + '|' + sliders.map(id => $(id).value).join(',') + $('dither').checked : '');
+  if (bgCache.key === key) return bgCache.idx;
+  let idx;
+  if (!photo) idx = new Uint8Array(VW * VH).fill({ white: W, black: K, yellow: Y, red: R }[bg]);
+  else {
+    const px = enhance(cropAndScale(srcImg), +$('bright').value, +$('contrast').value, +$('sat').value);
+    if (bg === 'fade') for (let i = 0; i < px.length; i++) px[i] = px[i] * 0.42 + 235 * 0.58;
+    idx = quantize(px, $('dither').checked);
+  }
+  bgCache = { key, idx };
+  return idx;
+}
+
+// ---------- text layout ----------
+const FONTS = { sans: '-apple-system, system-ui, "Helvetica Neue", Arial, sans-serif',
+                serif: 'Georgia, "Times New Roman", serif',
+                hand: '"Marker Felt", Noteworthy, "Chalkboard SE", "Comic Sans MS", cursive',
+                mono: '"Courier New", Courier, monospace' };
+function wrapLines(ctx, text, maxW) {
+  const out = [];
+  for (const para of String(text).split('\n')) {
+    const words = para.split(/\s+/).filter(Boolean);
+    if (!words.length) { out.push(''); continue; }
+    let line = words[0];
+    for (const w of words.slice(1)) {
+      const t = line + ' ' + w;
+      if (ctx.measureText(t).width <= maxW) line = t; else { out.push(line); line = w; }
+    }
+    out.push(line);
+  }
+  return out;
+}
+// Largest font size whose wrapped text fits w x h.
+function fitText(ctx, text, fontOf, w, h, maxSize = 150, lh = 1.1) {
+  for (let s = maxSize; s >= 7; s--) {
+    ctx.font = fontOf(s);
+    const lines = wrapLines(ctx, text, w);
+    if (lines.length * s * lh <= h && lines.every(l => ctx.measureText(l).width <= w)) return { s, lines, lh };
+  }
+  ctx.font = fontOf(7);
+  return { s: 7, lines: wrapLines(ctx, text, w), lh };
+}
+// Draw text auto-fitted into box; valign top|mid|bot; outline colour index or -1.
+function drawFitted(ctx, text, box, o) {
+  const fontOf = s => `${o.bold ? 700 : 500} ${s}px ${o.family || FONTS.sans}`;
+  const pad = o.outline >= 0 ? 3 : 0;
+  const f = fitText(ctx, text, fontOf, box.w - 2 * pad, box.h - 2 * pad, o.max || 150, o.lh || 1.1);
+  ctx.font = fontOf(f.s); ctx.textAlign = o.align || 'center'; ctx.textBaseline = 'middle';
+  const blockH = f.lines.length * f.s * f.lh;
+  let y0 = box.y + (box.h - blockH) / 2;
+  if (o.valign === 'top') y0 = box.y + pad; else if (o.valign === 'bot') y0 = box.y + box.h - blockH - pad;
+  const x = o.align === 'left' ? box.x + pad : box.x + box.w / 2;
+  f.lines.forEach((line, i) => {
+    const y = y0 + (i + 0.5) * f.s * f.lh;
+    if (o.outline >= 0) {
+      ctx.lineJoin = 'round'; ctx.lineWidth = Math.max(3, f.s * 0.16); ctx.strokeStyle = CSS[o.outline];
+      ctx.strokeText(line, x, y);
+    }
+    ctx.fillStyle = CSS[o.color]; ctx.fillText(line, x, y);
+  });
+  return f;
+}
+
+// ---------- layers per mode ----------
+const fg = document.createElement('canvas'); fg.width = VW; fg.height = VH;
+const fctx = fg.getContext('2d');
+const paint = document.createElement('canvas'); paint.width = VW; paint.height = VH;
+const pctx = paint.getContext('2d');
+
+function drawText() {
+  drawFitted(fctx, st.txt || ' ', { x: 8, y: 6, w: VW - 16, h: VH - 12 },
+    { color: st.tcolor, outline: st.toutline, valign: st.tpos, bold: st.tbold, family: FONTS[st.tfont] });
+}
+
+const MONTHS = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
+const MONTHS_G = ['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'];
+const WDAYS = ['воскресенье','понедельник','вторник','среда','четверг','пятница','суббота'];
+const WSHORT = ['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
+let calOffset = 0;   // months from the current one
+function rrect(ctx, x, y, w, h, r) {
+  ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+}
+function drawCalendar() {
+  const c = fctx, now = new Date(), acc = st.ccolor, accTxt = onText(acc);
+  // left: today
+  c.fillStyle = CSS[acc]; c.fillRect(0, 0, 100, VH);
+  const B = s => `700 ${s}px ${FONTS.sans}`, M = s => `600 ${s}px ${FONTS.sans}`;
+  c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = CSS[accTxt];
+  drawFitted(c, WDAYS[now.getDay()], { x: 4, y: 8, w: 92, h: 22 }, { color: accTxt, outline: -1, bold: true, max: 17 });
+  drawFitted(c, String(now.getDate()), { x: 4, y: 30, w: 92, h: 72 }, { color: accTxt, outline: -1, bold: true, max: 76, lh: 1 });
+  drawFitted(c, MONTHS_G[now.getMonth()], { x: 4, y: 104, w: 92, h: 22 }, { color: accTxt, outline: -1, bold: true, max: 18 });
+  drawFitted(c, String(now.getFullYear()), { x: 4, y: 126, w: 92, h: 20 }, { color: accTxt, outline: -1, bold: false, max: 15 });
+  // right: month grid
+  const m = new Date(now.getFullYear(), now.getMonth() + calOffset, 1), yr = m.getFullYear(), mo = m.getMonth();
+  const days = new Date(yr, mo + 1, 0).getDate(), off = (m.getDay() + 6) % 7, rows = Math.ceil((off + days) / 7);
+  const gx = 106, gw = VW - gx - 4, cw = gw / 7;
+  c.fillStyle = CSS[K]; c.font = B(14); c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.fillText(MONTHS[mo] + ' ' + yr, gx + gw / 2, 11);
+  c.font = M(11);
+  WSHORT.forEach((d, i) => { c.fillStyle = CSS[i >= 5 ? R : K]; c.fillText(d, gx + (i + 0.5) * cw, 29); });
+  c.fillStyle = CSS[K]; c.fillRect(gx + 2, 37, gw - 4, 1);
+  const top = 41, rh = Math.min(22, (VH - top - 2) / rows);
+  c.font = B(rh >= 20 ? 14 : 13);
+  for (let d = 1; d <= days; d++) {
+    const k = off + d - 1, col = k % 7, row = (k / 7) | 0;
+    const cx = gx + (col + 0.5) * cw, cy = top + (row + 0.5) * rh;
+    const today = yr === now.getFullYear() && mo === now.getMonth() && d === now.getDate();
+    if (today) { c.fillStyle = CSS[acc === W ? K : acc]; rrect(c, cx - cw / 2 + 1, cy - rh / 2 + 1, cw - 2, rh - 2, 5); c.fill(); }
+    c.fillStyle = CSS[today ? onText(acc === W ? K : acc) : (col >= 5 ? R : K)];
+    c.fillText(String(d), cx, cy + 1);
+  }
+}
+
+function plural(n, one, few, many) {
+  const a = Math.abs(n) % 100, b = a % 10;
+  if (a > 10 && a < 20) return many; if (b === 1) return one; if (b >= 2 && b <= 4) return few; return many;
+}
+function drawCounter() {
+  const photoBg = bgMode() === 'photo' && srcImg;
+  const dark = st.bg === 'black' || st.bg === 'red';
+  const txt = dark ? W : K, outl = photoBg ? W : -1;
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const t = st.cdate ? new Date(st.cdate + 'T00:00:00') : null;
+  drawFitted(fctx, st.ctitle || ' ', { x: 8, y: 4, w: VW - 16, h: 34 }, { color: txt, outline: outl, bold: true, max: 30 });
+  if (!t || isNaN(t)) {
+    drawFitted(fctx, 'выбери дату', { x: 8, y: 50, w: VW - 16, h: 60 }, { color: txt, outline: outl, bold: true, max: 40 });
+    return;
+  }
+  const n = Math.round((t - today) / 86400000), a = Math.abs(n);
+  const bgi = { white: W, black: K, yellow: Y, red: R }[st.bg];
+  let col = st.kcolor; if ((dark && col === K) || bgi === col) col = dark ? W : K;
+  if (n === 0) {
+    drawFitted(fctx, 'Сегодня!', { x: 8, y: 40, w: VW - 16, h: 84 }, { color: col, outline: outl, bold: true, lh: 1 });
+  } else {
+    drawFitted(fctx, String(a), { x: 8, y: 38, w: VW - 16, h: 86 }, { color: col, outline: outl, bold: true, lh: 1 });
+  }
+  const sub = n > 0 ? `${plural(a, 'день остался', 'дня осталось', 'дней осталось')}`
+            : n < 0 ? `${plural(a, 'день прошёл', 'дня прошло', 'дней прошло')}` : t.toLocaleDateString('ru-RU');
+  drawFitted(fctx, sub, { x: 8, y: 124, w: VW - 16, h: 26 }, { color: txt, outline: outl, bold: false, max: 22 });
+}
+
+// QR / camera libraries are loaded only when the QR tab is used.
+function loadScript(src) {
+  return new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res;
+    s.onerror = () => rej(new Error('нет интернета для QR-модуля')); document.head.appendChild(s); });
+}
+let qrLib = null, scanLib = null;
+function ensureQr() {
+  if (!qrLib) qrLib = loadScript('https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js')
+    .then(() => { qrcode.stringToBytes = qrcode.stringToBytesFuncs['UTF-8']; schedule(); });
+  return qrLib;
+}
+function drawQr() {
+  const text = (st.qtext || '').trim();
+  const msg = s => drawFitted(fctx, s, { x: 10, y: 10, w: VW - 20, h: VH - 20 }, { color: K, outline: -1, bold: true, max: 22 });
+  if (!text) return msg('Вставь ссылку или отсканируй QR');
+  if (typeof qrcode === 'undefined') { ensureQr().catch(e => status(e.message, 'err')); return msg('Загружаю QR-модуль…'); }
+  let q;
+  try { q = qrcode(0, 'M'); q.addData(text); q.make(); } catch (e) { return msg('Слишком длинно для QR'); }
+  const n = q.getModuleCount(), m = Math.floor((VH - 4) / (n + 2));
+  if (m < 2) return msg('Слишком длинно для QR на этом экране');
+  const size = m * n, x0 = 2 + Math.floor((VH - 4 - size) / 2) + m, y0 = Math.floor((VH - size) / 2);
+  fctx.fillStyle = CSS[K];
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) fctx.fillRect(x0 + c * m, y0 + r * m, m, m);
+  const right = x0 + size + m + 4;
+  let cap = (st.qcap || '').trim();
+  if (!cap) { try { cap = new URL(text).hostname.replace(/^www\./, ''); } catch (e) { cap = text; } }
+  drawFitted(fctx, cap, { x: right, y: 10, w: VW - right - 6, h: VH - 44 }, { color: K, outline: -1, bold: true, max: 30 });
+  fctx.fillStyle = CSS[R]; rrect(fctx, right + 4, VH - 30, VW - right - 14, 22, 11); fctx.fill();
+  drawFitted(fctx, 'наведи камеру', { x: right + 8, y: VH - 29, w: VW - right - 22, h: 20 }, { color: W, outline: -1, bold: true, max: 13 });
+}
+
+// ---------- history ----------
+const b64 = {
+  enc: u8 => { let s = ''; for (let i = 0; i < u8.length; i += 8192) s += String.fromCharCode.apply(null, u8.subarray(i, i + 8192)); return btoa(s); },
+  dec: s => Uint8Array.from(atob(s), ch => ch.charCodeAt(0)),
+};
+function unpack(data) {   // inverse of pack()
+  const idx = new Uint8Array(VW * VH);
+  for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++)
+    idx[(VH - 1 - x) * VW + (VW - 1 - y)] = (data[y * (MW / 4) + (x >> 2)] >> (6 - 2 * (x & 3))) & 3;
+  return idx;
+}
+function drawIdx(ctx, idx) {
+  const im = ctx.createImageData(VW, VH);
+  for (let i = 0; i < idx.length; i++) { const p = PAL[idx[i]]; im.data[4*i] = p[0]; im.data[4*i+1] = p[1]; im.data[4*i+2] = p[2]; im.data[4*i+3] = 255; }
+  ctx.putImageData(im, 0, 0);
+}
+let histSel = null;
+function histList() { return store.get('hist', []); }
+function histAdd(data) {
+  const f = b64.enc(data), list = histList().filter(h => h.f !== f);
+  list.unshift({ t: Date.now(), f });
+  while (list.length > 16) list.pop();
+  for (;;) {
+    try { localStorage.setItem('tf_hist', JSON.stringify(list)); break; }
+    catch (e) { if (list.length <= 1) break; list.pop(); }
+  }
+}
+function showHistory() {
+  const list = histList(), el = $('hlist');
+  $('hempty').hidden = list.length > 0;
+  el.innerHTML = '';
+  list.forEach((h, i) => {
+    const wrap = document.createElement('div'), cv = document.createElement('canvas');
+    cv.width = VW; cv.height = VH; drawIdx(cv.getContext('2d'), unpack(b64.dec(h.f)));
+    cv.classList.toggle('on', histSel === i);
+    cv.onclick = () => { histSel = i; showHistory(); schedule(); };
+    const d = new Date(h.t);
+    wrap.append(cv, Object.assign(document.createElement('div'),
+      { textContent: d.toLocaleDateString('ru-RU') + ' ' + d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }) }));
+    el.appendChild(wrap);
+  });
+}
+
+// ---------- compose & preview ----------
 function render() {
   sliders.forEach(id => $(id).nextElementSibling.textContent = (+$(id).value).toFixed(2));
-  if (!srcImg) return;
-  const px = enhance(cropAndScale(srcImg), +$('bright').value, +$('contrast').value, +$('sat').value);
-  const idx = quantize(px, $('dither').checked);
-  const im = vctx.createImageData(VW, VH);
-  for (let i = 0; i < idx.length; i++) { const p = PAL[idx[i]]; im.data.set([p[0], p[1], p[2], 255], i * 4); }
-  vctx.putImageData(im, 0, 0);
+  if (st.mode === 'hist') {
+    const h = histList()[histSel];
+    if (!h) { vctx.fillStyle = '#ebebe6'; vctx.fillRect(0, 0, VW, VH); frame = null; $('send').disabled = true; return; }
+    $('empty').hidden = true; frame = b64.dec(h.f); drawIdx(vctx, unpack(frame)); $('send').disabled = busy; return;
+  }
+  if (st.mode === 'photo' && !srcImg) {
+    vctx.fillStyle = '#ebebe6'; vctx.fillRect(0, 0, VW, VH); frame = null; $('send').disabled = true;
+    $('empty').hidden = false; return;
+  }
+  $('empty').hidden = true;
+  const idx = bgIndices().slice();
+  fctx.clearRect(0, 0, VW, VH);
+  if (st.mode === 'text') drawText();
+  else if (st.mode === 'paint') fctx.drawImage(paint, 0, 0);
+  else if (st.mode === 'cal') drawCalendar();
+  else if (st.mode === 'count') drawCounter();
+  else if (st.mode === 'qr') drawQr();
+  // foreground: solid palette colours, no dithering -> crisp text and lines
+  const d = fctx.getImageData(0, 0, VW, VH).data;
+  for (let i = 0; i < idx.length; i++) {
+    if (d[4*i+3] < 128) continue;
+    const r = d[4*i], g = d[4*i+1], b = d[4*i+2];
+    let best = 0, bd = Infinity;
+    for (let c = 0; c < 4; c++) { const dr = r - PAL[c][0], dg = g - PAL[c][1], db = b - PAL[c][2], dd = dr*dr + dg*dg + db*db;
+      if (dd < bd) { bd = dd; best = c; } }
+    idx[i] = best;
+  }
+  drawIdx(vctx, idx);
   frame = pack(idx);
-  $('send').disabled = false;
+  $('send').disabled = busy;
 }
 let pend = 0;
 function schedule() { cancelAnimationFrame(pend); pend = requestAnimationFrame(render); }
+
+// ---------- mode switching ----------
+function setMode(m) {
+  st.mode = m; save();
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
+  document.querySelectorAll('.pane').forEach(p => p.hidden = p.dataset.pane !== m);
+  const usesBg = m === 'text' || m === 'paint' || m === 'count';
+  $('bgcard').hidden = !usesBg;
+  $('tune').hidden = !(m === 'photo' || (usesBg && (st.bg === 'photo' || st.bg === 'fade')));
+  view.classList.toggle('paint', m === 'paint');
+  if (m === 'qr') ensureQr().catch(e => status(e.message, 'err'));
+  if (m === 'hist') showHistory();
+  status(m === 'photo' && !srcImg ? 'Выбери фото' : 'Готово к отправке');
+  schedule();
+}
+$('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setMode(b.dataset.mode); });
+
+// ---------- controls ----------
+segment('tfont', 'tfont'); segment('toutline', 'toutline', Number); segment('tpos', 'tpos');
+segment('psize', 'psize', Number);
+swatches('tcolor', 'tcolor', COLORS4); swatches('pcolor', 'pcolor', [...COLORS4, ['erase', '', 'Ластик']]);
+swatches('ccolor', 'ccolor', [[R, CSS[R]], [Y, CSS[Y]], [K, CSS[K]]]);
+swatches('kcolor', 'kcolor', COLORS4);
+swatches('bgsw', 'bg', [['white', CSS[W]], ['black', CSS[K]], ['yellow', CSS[Y]], ['red', CSS[R]],
+                        ['photo', '', '🖼 Фото'], ['fade', '', '🌫 Бледное фото']]);
+$('bgsw').addEventListener('click', () => setMode(st.mode));
+$('tbold').checked = st.tbold;
+$('tbold').addEventListener('change', e => { st.tbold = e.target.checked; save(); schedule(); });
+for (const id of ['txt', 'ctitle', 'cdate', 'qtext', 'qcap']) {
+  $(id).value = st[id] || '';
+  $(id).addEventListener('input', e => { st[id] = e.target.value; save(); schedule(); });
+}
+if (!st.cdate) { const y = new Date().getFullYear() + 1; st.cdate = $('cdate').value = y + '-01-01'; }
+$('cprev').onclick = () => { calOffset--; schedule(); };
+$('cnext').onclick = () => { calOffset++; schedule(); };
+$('cnow').onclick = () => { calOffset = 0; schedule(); };
+
 sliders.forEach(id => $(id).addEventListener('input', schedule));
 $('dither').addEventListener('change', schedule);
 document.querySelectorAll('[data-preset]').forEach(b => b.addEventListener('click', () => {
@@ -194,10 +625,53 @@ document.querySelectorAll('[data-preset]').forEach(b => b.addEventListener('clic
 $('file').addEventListener('change', e => {
   const f = e.target.files[0]; if (!f) return;
   const img = new Image();
-  img.onload = () => { srcImg = img; $('empty').hidden = true; status('Готово к отправке'); render(); };
+  img.onload = () => { srcImg = img; imgId++; status('Готово к отправке'); schedule(); };
   img.onerror = () => status('Не получилось открыть это фото', 'err');
   img.src = URL.createObjectURL(f);
 });
+
+// paint with a finger on the preview
+let undo = [], drawing = null;
+function pt(e) { const r = view.getBoundingClientRect(); return [(e.clientX - r.left) * VW / r.width, (e.clientY - r.top) * VH / r.height]; }
+function stroke(a, b) {
+  pctx.globalCompositeOperation = st.pcolor === 'erase' ? 'destination-out' : 'source-over';
+  pctx.strokeStyle = pctx.fillStyle = st.pcolor === 'erase' ? '#000' : CSS[st.pcolor];
+  pctx.lineWidth = st.psize; pctx.lineCap = pctx.lineJoin = 'round';
+  pctx.beginPath(); pctx.moveTo(a[0], a[1]); pctx.lineTo(b[0], b[1]); pctx.stroke();
+}
+view.addEventListener('pointerdown', e => {
+  if (st.mode !== 'paint') return;
+  e.preventDefault(); view.setPointerCapture(e.pointerId);
+  undo.push(pctx.getImageData(0, 0, VW, VH)); if (undo.length > 30) undo.shift();
+  drawing = pt(e); stroke(drawing, [drawing[0] + 0.01, drawing[1]]); schedule();
+});
+view.addEventListener('pointermove', e => { if (!drawing) return; const p = pt(e); stroke(drawing, p); drawing = p; schedule(); });
+['pointerup', 'pointercancel'].forEach(t => view.addEventListener(t, () => { drawing = null; }));
+$('pundo').onclick = () => { const u = undo.pop(); if (u) { pctx.putImageData(u, 0, 0); schedule(); } };
+$('pclear').onclick = () => { undo.push(pctx.getImageData(0, 0, VW, VH)); pctx.clearRect(0, 0, VW, VH); schedule(); };
+
+// scan a QR from a camera photo
+$('qscan').addEventListener('change', async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try {
+    status('Ищу QR на фото…');
+    if (!scanLib) scanLib = loadScript('https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js');
+    await scanLib;
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = URL.createObjectURL(f); });
+    let code = null;
+    for (const maxSide of [1000, 1600, 600]) {
+      const k = Math.min(1, maxSide / Math.max(img.width, img.height)), c = document.createElement('canvas');
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      const cx = c.getContext('2d'); cx.drawImage(img, 0, 0, c.width, c.height);
+      code = jsQR(cx.getImageData(0, 0, c.width, c.height).data, c.width, c.height);
+      if (code) break;
+    }
+    if (!code) { status('QR на фото не найден — попробуй ближе и ровнее', 'err'); return; }
+    st.qtext = $('qtext').value = code.data; save(); schedule();
+    status('QR прочитан', 'ok');
+  } catch (err) { status('Ошибка: ' + (err.message || err), 'err'); }
+});
+$('hclear').onclick = () => { if (confirm('Очистить историю?')) { store.set('hist', []); histSel = null; showHistory(); schedule(); } };
 
 // ---------- Bluetooth (FreeInk protocol, format 3) ----------
 const SVC = '6e400001-b5a3-f393-e0a9-e50e24dcca9e',
@@ -292,6 +766,7 @@ $('send').addEventListener('click', () => run(async () => {
   status('Ценник рисует (15–30 с)…');
   await cmd(0x03, le(crc, 4));
   await waitDone();
+  histAdd(data); if (st.mode === 'hist') { histSel = 0; showHistory(); }
   status('Готово! Картинка на ценнике', 'ok');
 }));
 $('clear').addEventListener('click', () => run(async () => {
@@ -308,7 +783,8 @@ $('pin').addEventListener('click', () => run(async () => {
 }));
 
 if (!navigator.bluetooth) $('nobt').hidden = false;
-render();
+const hashMode = (location.hash.match(/mode=(\w+)/) || [])[1];
+setMode(hashMode || st.mode || 'photo');
 </script>
 </body>
 </html>
