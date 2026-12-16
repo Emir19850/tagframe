@@ -74,6 +74,8 @@
   <div id="info" class="info" hidden></div>
   <div style="height:10px"></div>
   <button id="clear" class="sec">Очистить экран (белый)</button>
+  <div style="height:10px"></div>
+  <button id="pin" class="sec">🔒 Код ценника (PIN)…</button>
 </div>
 
 <small>Фото никуда не загружается: всё считается на телефоне и уходит прямо на ценник по Bluetooth.</small>
@@ -201,7 +203,7 @@ $('file').addEventListener('change', e => {
 const SVC = '6e400001-b5a3-f393-e0a9-e50e24dcca9e',
       CMD = '6e400002-b5a3-f393-e0a9-e50e24dcca9e',
       DATA = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';
-const ERR = {1:'неверная команда', 2:'занят', 3:'ошибка проверки (CRC)', 4:'неверный размер', 5:'не та очерёдность'};
+const ERR = {1:'неверная команда', 2:'занят', 3:'ошибка проверки (CRC)', 4:'неверный размер', 5:'не та очерёдность', 6:'нужен верный код (PIN)'};
 let dev = null, cmdCh = null, dataCh = null, seq = 0, inbox = [], waiter = null, busy = false;
 
 function status(t, cls) { const s = $('status'); s.textContent = t; s.className = cls || ''; }
@@ -244,7 +246,17 @@ async function connect() {
   dataCh = await srv.getCharacteristic(DATA);
   await cmdCh.startNotifications();
   cmdCh.addEventListener('characteristicvaluechanged', onNotify);
-  showInfo(await cmd(0x01));
+  const info = await cmd(0x01);
+  showInfo(info);
+  // PIN: r[18] = PIN set, r[19] = this link may change the tag
+  if (info.length >= 20 && info[18] && !info[19]) {
+    let pin = localStorage.getItem('tagPin');
+    if (!pin) pin = prompt('На ценнике стоит код. Введи код:');
+    if (!pin) throw new Error('нужен код ценника');
+    try { await cmd(0x20, [...new TextEncoder().encode(pin)]); }
+    catch (e) { localStorage.removeItem('tagPin'); throw new Error('неверный код ценника'); }
+    localStorage.setItem('tagPin', pin);
+  }
 }
 // Battery: 2 x lithium coin cells, ~3.0 V full, ~2.5 V empty (rough).
 function showInfo(r) {
@@ -284,6 +296,15 @@ $('send').addEventListener('click', () => run(async () => {
 }));
 $('clear').addEventListener('click', () => run(async () => {
   await cmd(0x05); status('Очищаю (15–30 с)…'); await waitDone(); progress(1); status('Экран белый', 'ok');
+}));
+
+$('pin').addEventListener('click', () => run(async () => {
+  const v = prompt('Новый код ценника (4–16 цифр или букв).\nПусто = убрать код.\nЗабыл код: вынь и вставь батарейки — 2 минуты код не нужен.');
+  if (v === null) { status('Код не менялся'); return; }
+  if (v && (v.length < 4 || v.length > 16)) throw new Error('код должен быть от 4 до 16 символов');
+  await cmd(0x21, [...new TextEncoder().encode(v)]);
+  if (v) { localStorage.setItem('tagPin', v); status('Код установлен и запомнен на этом телефоне', 'ok'); }
+  else { localStorage.removeItem('tagPin'); status('Код убран', 'ok'); }
 }));
 
 if (!navigator.bluetooth) $('nobt').hidden = false;
